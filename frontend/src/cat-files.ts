@@ -49,7 +49,7 @@ export class FilesPanel {
     })
     const scanBtn = button('Сканировать папку')
     scanBtn.addEventListener('click', () => void this.scan(this.pathInput.value))
-    this.profileBtn = button('Разобрать профиль Chrome')
+    this.profileBtn = button('Google')
     this.profileBtn.hidden = true
     this.profileBtn.title = 'Прочитать профиль Chrome в этой папке и показать учётную запись, историю, загрузки, закладки, сайты с сохранёнными входами и автозаполнение. Пароли и карты не показываются.'
     this.profileBtn.addEventListener('click', () => void this.decodeProfile())
