@@ -386,3 +386,23 @@ textarea.inp { height: auto; padding: 9px 11px; resize: vertical; min-height: 96
 .file-preview .sheet-scroll { max-height: min(56vh, 580px); overflow: auto; }
 .file-preview .qs-message { display: grid; place-items: center; height: 160px; padding: 16px; text-align: center; }
 .file-edits:empty { display: none; }
+
+/* «Команды»: кнопки у сохранённого скрипта и поле «Вывод». */
+.row-actions { display: flex; gap: 6px; flex: none; margin-left: auto; }
+.cmd-output { display: grid; gap: 10px; max-height: 520px; overflow-y: auto; }
+.cmd-output:empty { display: none; }
+.cmd-block { border: 1px solid var(--hair-strong); border-radius: 10px; overflow: hidden; }
+.cmd-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 12px; background: var(--raised); font-size: 13px;
+}
+.cmd-server { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmd-state { flex: none; font-size: 12px; color: var(--text-2); }
+.cmd-state.ok, .cmd-state.empty { color: var(--accent-text); }
+.cmd-state.error { color: var(--alert); }
+.cmd-block > div > .hint, .cmd-error { margin: 0; padding: 8px 12px; }
+.cmd-error { color: var(--alert); font-size: 13px; user-select: text; }
+.cmd-text {
+  margin: 0; padding: 10px 12px; max-height: 320px; overflow: auto;
+  font: 12.5px/1.5 var(--font-mono); white-space: pre; tab-size: 4; user-select: text;
+}

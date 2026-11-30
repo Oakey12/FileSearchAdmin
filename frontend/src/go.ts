@@ -93,6 +93,21 @@ export function onSysInfoDone(cb: () => void): () => void {
   return safeOn('sysinfo:done', () => cb())
 }
 
+/** Итог скрипта на одном сервере для поля «Вывод». Приходит только событием,
+ *  поэтому в сгенерированных моделях его нет. */
+export interface ScriptResult {
+  name: string
+  ip: string
+  status: 'ok' | 'empty' | 'error'
+  output: string[] | null
+  error?: string
+  truncated?: boolean
+}
+
+export function onCommandResult(cb: (result: ScriptResult) => void): () => void {
+  return safeOn('command:result', (result) => cb(result as ScriptResult))
+}
+
 export function onUpdateAvailable(cb: (info: UpdateInfo) => void): () => void {
   return safeOn('update:available', (info) => cb(info as UpdateInfo))
 }

@@ -12,8 +12,8 @@ import (
 	"os"
 	"strings"
 
-	constandstruct "filesearch-admin/internal/constAndStruct"
 	"filesearch-admin/internal/config"
+	constandstruct "filesearch-admin/internal/constAndStruct"
 	"filesearch-admin/internal/ops"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -155,10 +155,15 @@ func (a *App) RunCommand(ip, user, password, script, source string) {
 
 // RunCommandOnTargets выполняет один PowerShell-сценарий на всех выбранных
 // серверах (или на введённом вручную IP) от учётных данных администратора.
-func (a *App) RunCommandOnTargets(targets []constandstruct.Server, user, password, script, source string) {
+// Итог по каждому серверу уходит событием "command:result" в поле «Вывод».
+// false — выполнение не началось (причина в журнале).
+func (a *App) RunCommandOnTargets(targets []constandstruct.Server, user, password, script, source string) bool {
+	started := false
 	a.stream(func() {
-		ops.RunScriptOnTargets(a.ctx, targets, user, password, script, source, a.logLine, a.outputLine)
+		started = ops.RunScriptOnTargets(a.ctx, targets, user, password, script, source, a.logLine, a.outputLine,
+			func(result ops.ScriptResult) { runtime.EventsEmit(a.ctx, "command:result", result) })
 	})
+	return started
 }
 
 // RunCommandInSession выполняет сценарий в сессии выбранного пользователя.

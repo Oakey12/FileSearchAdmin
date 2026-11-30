@@ -2,13 +2,16 @@
 // (имя + текст или .ps1-файл), хранить список и выполнить выбранный скрипт от
 // имени администратора на выбранных серверах из JSON или на введённом вручную
 // IP. Список скриптов хранится локально у пользователя (localStorage).
+// Сохранённый скрипт можно изменить; что вернул скрипт на каждом сервере —
+// в поле «Вывод».
 
-import { Go } from './go'
+import { Go, onCommandResult, onOperationStatus } from './go'
 import { clear, el } from './dom'
 import { confirmAction } from './confirm'
 import { toast } from './toast'
 import { categoryHeader, card, actions, button } from './ui'
 import type { Creds } from './creds'
+import { CommandOutput } from './command-output'
 
 interface SavedScript {
   id: string
@@ -21,16 +24,31 @@ const STORAGE_KEY = 'admin.commandScripts'
 export class CommandsPanel {
   private scripts: SavedScript[] = []
   private selectedId: string | null = null
+  /** Скрипт, который сейчас правится в форме сверху; null — форма добавляет новый. */
+  private editingId: string | null = null
 
   private nameInput!: HTMLInputElement
   private textArea!: HTMLTextAreaElement
   private listEl!: HTMLElement
   private runBtn!: HTMLButtonElement
   private selectedLabel!: HTMLElement
+  private formTitle!: HTMLElement
+  private formCard!: HTMLElement
+  private addBtn!: HTMLButtonElement
+  private cancelEditBtn!: HTMLButtonElement
+  private output = new CommandOutput()
+  private outputCopyBtn!: HTMLButtonElement
 
   constructor(private root: HTMLElement, private creds: Creds) {
     this.scripts = this.load()
     this.build()
+    onCommandResult((result) => {
+      this.output.add(result)
+      this.outputCopyBtn.disabled = false
+    })
+    onOperationStatus((status) => {
+      if (!status.running) this.output.finish()
+    })
   }
 
   private build(): void {
@@ -60,13 +78,18 @@ export class CommandsPanel {
 
     const attachBtn = button('Прикрепить .ps1…')
     attachBtn.addEventListener('click', () => this.attach())
-    const addBtn = button('Добавить в список', 'primary')
-    addBtn.addEventListener('click', () => this.add())
+    this.addBtn = button('Добавить в список', 'primary')
+    this.addBtn.addEventListener('click', () => this.submit())
+    this.cancelEditBtn = button('Отменить изменение')
+    this.cancelEditBtn.hidden = true
+    this.cancelEditBtn.addEventListener('click', () => this.stopEditing())
+    this.formCard = addCard
+    this.formTitle = addCard.querySelector('h2')!
 
     addCard.append(
       el('div', { class: 'field' }, [el('label', { text: 'Имя' }), this.nameInput]),
       el('div', { class: 'field' }, [el('label', { text: 'Скрипт' }), this.textArea]),
-      actions(attachBtn, addBtn),
+      actions(attachBtn, this.addBtn, this.cancelEditBtn),
     )
 
     // --- Список скриптов ---------------------------------------------
@@ -82,7 +105,19 @@ export class CommandsPanel {
     this.runBtn.addEventListener('click', () => this.run())
     runCard.append(this.selectedLabel, actions(this.runBtn))
 
-    this.root.append(addCard, listCard, runCard)
+    // --- Вывод -------------------------------------------------------
+    const outputCard = card('Вывод', 'Что вернул скрипт на каждом сервере. Хранится только в окне программы, в файл журнала не пишется.')
+    this.outputCopyBtn = button('Копировать вывод')
+    this.outputCopyBtn.disabled = true
+    this.outputCopyBtn.addEventListener('click', () => void this.copyOutput())
+    const clearBtn = button('Очистить')
+    clearBtn.addEventListener('click', () => {
+      this.output.clear()
+      this.outputCopyBtn.disabled = true
+    })
+    outputCard.append(this.output.el, actions(this.outputCopyBtn, clearBtn))
+
+    this.root.append(addCard, listCard, runCard, outputCard)
     this.renderList()
   }
 
@@ -98,7 +133,8 @@ export class CommandsPanel {
     }
   }
 
-  private add(): void {
+  /** «Добавить в список» или «Сохранить изменения» — смотря что в форме. */
+  private submit(): void {
     const name = this.nameInput.value.trim()
     const text = this.textArea.value.trim()
     if (!name) {
@@ -109,8 +145,17 @@ export class CommandsPanel {
       toast('Введите текст скрипта или прикрепите .ps1.')
       return
     }
-    const script: SavedScript = { id: newId(), name, text }
-    this.scripts.push(script)
+    const editing = this.scripts.find((s) => s.id === this.editingId)
+    if (editing) {
+      editing.name = name
+      editing.text = text
+      this.save()
+      this.stopEditing()
+      this.renderList()
+      toast(`Скрипт «${name}» сохранён.`)
+      return
+    }
+    this.scripts.push({ id: newId(), name, text })
     this.save()
     this.nameInput.value = ''
     this.textArea.value = ''
@@ -118,9 +163,32 @@ export class CommandsPanel {
     toast(`Скрипт «${name}» добавлен.`)
   }
 
+  /** Загружает скрипт в форму сверху для правки. */
+  private startEditing(script: SavedScript): void {
+    this.editingId = script.id
+    this.nameInput.value = script.name
+    this.textArea.value = script.text
+    this.formTitle.textContent = `Изменить скрипт «${script.name}»`
+    this.addBtn.textContent = 'Сохранить изменения'
+    this.cancelEditBtn.hidden = false
+    this.renderList()
+    this.formCard.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    this.textArea.focus()
+  }
+
+  private stopEditing(): void {
+    this.editingId = null
+    this.nameInput.value = ''
+    this.textArea.value = ''
+    this.formTitle.textContent = 'Добавить скрипт'
+    this.addBtn.textContent = 'Добавить в список'
+    this.cancelEditBtn.hidden = true
+    this.renderList()
+  }
   private remove(id: string): void {
     this.scripts = this.scripts.filter((s) => s.id !== id)
     if (this.selectedId === id) this.selectedId = null
+    if (this.editingId === id) this.stopEditing()
     this.save()
     this.renderList()
   }
@@ -147,6 +215,13 @@ export class CommandsPanel {
         event.stopPropagation()
         this.remove(script.id)
       })
+      const editBtn = button(this.editingId === script.id ? 'Изменяется…' : 'Изменить')
+      editBtn.disabled = this.editingId === script.id
+      editBtn.addEventListener('click', (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        this.startEditing(script)
+      })
       const preview = script.text.length > 120 ? script.text.slice(0, 120) + '…' : script.text
       const row = el('label', { class: 'result-row' + (this.selectedId === script.id ? ' selected' : '') }, [
         radio,
@@ -154,7 +229,7 @@ export class CommandsPanel {
           el('div', { class: 'result-name', text: script.name }),
           el('div', { class: 'result-meta', text: preview.replace(/\s+/g, ' ') }),
         ]),
-        deleteBtn,
+        el('div', { class: 'row-actions' }, [editBtn, deleteBtn]),
       ])
       this.listEl.append(row)
     }
@@ -185,7 +260,27 @@ export class CommandsPanel {
       `Запустить скрипт «${script.name}» ${where}?\n\nСкрипт выполнится от учётных данных администратора, указанных в карточке подключения.`,
     )
     if (!ok) return
-    Go.RunCommandOnTargets(targets, this.creds.login, this.creds.password, script.text, script.name)
+    this.output.start(script.name, targets)
+    this.outputCopyBtn.disabled = true
+    let started = false
+    try {
+      started = await Go.RunCommandOnTargets(targets, this.creds.login, this.creds.password, script.text, script.name)
+    } catch (err) {
+      toast(String(err))
+    }
+    if (!started) {
+      this.output.clear()
+      toast('Скрипт не запущен — причина в журнале.')
+    }
+  }
+
+  private async copyOutput(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.output.text())
+      toast('Вывод скопирован.')
+    } catch {
+      toast('Не удалось скопировать вывод.')
+    }
   }
 
   private load(): SavedScript[] {
