@@ -83,6 +83,10 @@ Wails CLI ставится так: `go install github.com/wailsapp/wails/v2/cmd/
   картинки и PDF по адресу `/remote-file/<токен>/` через `fileMiddleware`).
   Файлы с ПК копируются по SMB: `ops.FetchRemoteFile`, правка оригинала —
   `ops.OpenRemoteOriginal`; буфер обмена — `nativeDialog.SetClipboardFiles`.
+- `internal/chromeProfile` — разбор профиля Chrome (Preferences/Bookmarks —
+  JSON; History/Login Data/Web Data — SQLite через `modernc.org/sqlite`, чистый
+  Go без cgo). `ops.DecodeRemoteChromeProfile` копирует профиль по SMB и
+  разбирает. Пароли, cookie и карты не расшифровываются.
 - `frontend/src` — интерфейс на TypeScript без фреймворка (Vite).
 
 ## Дома, вне рабочей сети
