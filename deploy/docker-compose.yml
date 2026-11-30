@@ -1,0 +1,17 @@
+name: update-nginx
+
+services:
+  nginx:
+    build: .
+    image: update-nginx:1.0
+    container_name: update-nginx
+    restart: unless-stopped
+    ports: 
+      - "1212:1212"
+      - "1213:1213"
+      - "8080:8080"
+    volumes:
+      # NGINX_DIR — папка, где лежат html-…; если не задана, берётся путь по умолчанию.
+      - "${NGINX_DIR:-C:/Users/1108/nginx-1.28.3}/html-filesearch:/srv/html-filesearch:ro"
+      - "${NGINX_DIR:-C:/Users/1108/nginx-1.28.3}/html-filesearch-admin:/srv/html-filesearch-admin:ro"
+      - "${NGINX_DIR:-C:/Users/1108/nginx-1.28.3}/html:/srv/html-1cproc:ro"   # ← папку для 8080 сверить
