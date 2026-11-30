@@ -6,8 +6,10 @@ import { clear, el } from './dom'
 import { confirmAction } from './confirm'
 import { toast } from './toast'
 import { canOpen, extOf, fileMeta, previewView } from './file-preview'
+import { chromeReportText, chromeReportView, isChromeProfile } from './chrome-report'
 import { categoryHeader, card, actions, button } from './ui'
 import type { Creds } from './creds'
+import type { ChromeReport } from './go'
 
 /** Встроенный редактор текста читает файл через WMI — не больше 192 КБ. */
 const MAX_INLINE_TEXT = 192 * 1024
@@ -18,6 +20,8 @@ export class FilesPanel {
   /** Компьютер, папку которого показывает список: действия идут туда же,
    *  даже если в карточке подключения потом выбрали другой сервер. */
   private ip = ''
+  private folder = ''
+  private pathInput!: HTMLInputElement
   private listEl!: HTMLElement
   private fileButtons: HTMLButtonElement[] = []
   private previewBtn!: HTMLButtonElement
@@ -25,9 +29,11 @@ export class FilesPanel {
   private clipBtn!: HTMLButtonElement
   private editBtn!: HTMLButtonElement
   private deleteBtn!: HTMLButtonElement
+  private profileBtn!: HTMLButtonElement
   private editsHost!: HTMLElement
   private previewHost!: HTMLElement
   private editorHost!: HTMLElement
+  private profileHost!: HTMLElement
 
   constructor(private root: HTMLElement, private creds: Creds) {
     this.build()
@@ -37,12 +43,16 @@ export class FilesPanel {
     this.root.append(categoryHeader('i-file', 'Файлы',
       'Папка на компьютере пользователя: предпросмотр, копия себе, правка оригинала и удаление.'))
     const panel = card('Файлы в папке')
-    const pathInput = el('input', { class: 'inp', type: 'text', placeholder: 'Путь к папке, например C:\\Users\\user\\Desktop', spellcheck: false }) as HTMLInputElement
-    pathInput.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') void this.scan(pathInput.value)
+    this.pathInput = el('input', { class: 'inp', type: 'text', placeholder: 'Путь к папке, например C:\\Users\\user\\Desktop', spellcheck: false }) as HTMLInputElement
+    this.pathInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') void this.scan(this.pathInput.value)
     })
     const scanBtn = button('Сканировать папку')
-    scanBtn.addEventListener('click', () => void this.scan(pathInput.value))
+    scanBtn.addEventListener('click', () => void this.scan(this.pathInput.value))
+    this.profileBtn = button('Разобрать профиль Chrome')
+    this.profileBtn.hidden = true
+    this.profileBtn.title = 'Прочитать профиль Chrome в этой папке и показать учётную запись, историю, загрузки, закладки, сайты с сохранёнными входами и автозаполнение. Пароли и карты не показываются.'
+    this.profileBtn.addEventListener('click', () => void this.decodeProfile())
 
     this.previewBtn = button('Предпросмотр')
     this.previewBtn.title = 'Показать файл здесь: текст, Word, Excel, картинку или PDF. Также — двойной щелчок по файлу.'
@@ -62,8 +72,8 @@ export class FilesPanel {
     this.updateButtons()
 
     panel.append(
-      el('div', { class: 'field' }, [el('label', { text: 'Папка' }), pathInput]),
-      actions(scanBtn),
+      el('div', { class: 'field' }, [el('label', { text: 'Папка' }), this.pathInput]),
+      actions(scanBtn, this.profileBtn),
       actions(...this.fileButtons),
     )
     this.listEl = el('div', { class: 'result-list' })
@@ -71,7 +81,8 @@ export class FilesPanel {
     this.editsHost = el('div', { class: 'file-edits' })
     this.previewHost = el('div', {})
     this.editorHost = el('div', {})
-    this.root.append(panel, this.editsHost, this.previewHost, this.editorHost)
+    this.profileHost = el('div', {})
+    this.root.append(panel, this.editsHost, this.previewHost, this.editorHost, this.profileHost)
   }
 
   private updateButtons(): void {
@@ -100,12 +111,15 @@ export class FilesPanel {
       const result = await Go.ScanFolder(ip, this.creds.login, this.creds.password, folder)
       this.files = result.Files ?? []
       this.ip = ip
+      this.folder = folder
     } catch (err) {
       toast(String(err))
       return
     }
     this.selected = null
     this.updateButtons()
+    this.profileBtn.hidden = !isChromeProfile(this.files.map((f) => f.Name))
+    clear(this.profileHost)
     clear(this.listEl)
     if (this.files.length === 0) {
       this.listEl.append(el('p', { class: 'hint', text: 'Файлы не найдены.' }))
@@ -143,6 +157,49 @@ export class FilesPanel {
       return null
     }
     return { ip: this.ip, file: this.selected }
+  }
+
+  // --- Профиль Chrome -------------------------------------------------------
+
+  private async decodeProfile(): Promise<void> {
+    if (!this.ip || !this.folder) return
+    if (!this.creds.login || !this.creds.password) {
+      toast('Введите логин и пароль.')
+      return
+    }
+    clear(this.profileHost)
+    const panel = card('Профиль Chrome', 'Читаем профиль… Это может занять время: база истории бывает большой.')
+    this.profileHost.append(panel)
+    let report: ChromeReport
+    try {
+      report = await Go.DecodeChromeProfile(this.ip, this.creds.login, this.creds.password, this.folder)
+    } catch (err) {
+      clear(this.profileHost)
+      toast(String(err))
+      return
+    }
+    this.showProfile(report)
+  }
+
+  private showProfile(report: ChromeReport): void {
+    clear(this.profileHost)
+    const panel = card('Профиль Chrome',
+      'Учётная запись, история, загрузки, закладки, сайты с сохранёнными входами и автозаполнение. Пароли, cookie и номера карт зашифрованы ключом Windows и не показываются.')
+    panel.classList.add('chrome-card')
+    panel.append(chromeReportView(report))
+    const copyBtn = button('Копировать отчёт')
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(chromeReportText(report))
+        toast('Отчёт скопирован.')
+      } catch {
+        toast('Не удалось скопировать отчёт.')
+      }
+    })
+    const closeBtn = button('Закрыть')
+    closeBtn.addEventListener('click', () => clear(this.profileHost))
+    panel.append(actions(copyBtn, closeBtn))
+    this.profileHost.append(panel)
   }
 
   // --- Предпросмотр ---------------------------------------------------------

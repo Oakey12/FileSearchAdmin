@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	chromeprofile "filesearch-admin/internal/chromeProfile"
 	constandstruct "filesearch-admin/internal/constAndStruct"
 	filepreview "filesearch-admin/internal/filePreview"
 	nativedialog "filesearch-admin/internal/nativeDialog"
@@ -248,6 +249,15 @@ func (a *App) closeRemoteEdits() {
 		_ = session.Close()
 		delete(a.files.edits, id)
 	}
+}
+
+// DecodeChromeProfile разбирает папку профиля Chrome на компьютере пользователя
+// и возвращает понятный отчёт: учётная запись, история, загрузки, закладки,
+// сайты с сохранёнными входами (без паролей) и автозаполнение.
+func (a *App) DecodeChromeProfile(ip, user, password, folder string) (chromeprofile.Report, error) {
+	return runBlocking(a, func(done func(chromeprofile.Report, error)) bool {
+		return ops.DecodeRemoteChromeProfile(a.ctx, ip, user, password, folder, a.logLine, done)
+	})
 }
 
 func (a *App) serveFile(path string) string {

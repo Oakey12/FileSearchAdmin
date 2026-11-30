@@ -18,6 +18,10 @@ export function CopyRemoteFileToClipboard(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['CopyRemoteFileToClipboard'](arg1, arg2, arg3, arg4);
 }
 
+export function DecodeChromeProfile(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['DecodeChromeProfile'](arg1, arg2, arg3, arg4);
+}
+
 export function DeleteRemoteFile(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['DeleteRemoteFile'](arg1, arg2, arg3, arg4);
 }

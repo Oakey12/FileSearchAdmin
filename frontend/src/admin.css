@@ -406,3 +406,30 @@ textarea.inp { height: auto; padding: 9px 11px; resize: vertical; min-height: 96
   margin: 0; padding: 10px 12px; max-height: 320px; overflow: auto;
   font: 12.5px/1.5 var(--font-mono); white-space: pre; tab-size: 4; user-select: text;
 }
+
+/* «Файлы»: разбор профиля Chrome. */
+.chrome-report { display: grid; gap: 14px; }
+.chrome-fields {
+  display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0;
+  font-size: 13px; user-select: text;
+}
+.chrome-fields dt { color: var(--text-3); }
+.chrome-fields dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.chrome-section { display: grid; gap: 6px; }
+.chrome-section h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.chrome-count { color: var(--text-3); font-size: 12px; font-weight: 400; }
+.chrome-scroll {
+  max-height: 320px; overflow: auto; border: 1px solid var(--hair-strong); border-radius: 8px;
+}
+.chrome-table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.chrome-table th, .chrome-table td {
+  padding: 5px 9px; text-align: left; border-bottom: 1px solid var(--hair);
+  max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text;
+}
+.chrome-table thead th {
+  position: sticky; top: 0; background: var(--raised); color: var(--text-2);
+  font-weight: 600; z-index: 1;
+}
+.chrome-table tbody tr:hover { background: var(--fill-05); }
+.chrome-notes { display: grid; gap: 2px; }
+.chrome-notes .hint { margin: 0; }
