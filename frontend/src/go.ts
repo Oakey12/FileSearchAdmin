@@ -3,7 +3,7 @@
 
 import * as App from '../wailsjs/go/main/App'
 import { EventsOn } from '../wailsjs/runtime/runtime'
-import { constandstruct, main } from '../wailsjs/go/models'
+import { constandstruct, filepreview, main } from '../wailsjs/go/models'
 
 // --- Типы данных (из Go) ------------------------------------------------
 export type Server = constandstruct.Server
@@ -18,6 +18,9 @@ export type SystemInfo = constandstruct.SystemInfo
 export type ApplicationMatch = constandstruct.ApplicationMatch
 export type MessageTemplate = constandstruct.MessageTemplate
 export type UpdateInfo = main.UpdateInfo
+export type RemoteEdit = main.RemoteEdit
+export type PreviewResult = filepreview.Result
+export type PreviewSheet = filepreview.Sheet
 
 // --- Методы бэкенда -----------------------------------------------------
 export const Go = App

@@ -21,6 +21,9 @@ type App struct {
 	// sysInfo — ответы последнего сбора «О системе» для выгрузки в Excel.
 	sysInfo sysInfoStore
 
+	// files — копии файлов с компьютеров и открытые на правку оригиналы.
+	files fileStore
+
 	// onStatus — точка подмены для тестов; в бою nil и статус уходит событием.
 	onStatus func(bool)
 }
@@ -41,11 +44,15 @@ func (a *App) startup(ctx context.Context) {
 		})
 	}
 	update.CleanupOld()
+	if root, err := fetchedRoot(); err == nil {
+		go cleanupFetched(root, fetchedKeepFor)
+	}
 	go a.watchUpdates()
 }
 
 // shutdown закрывает журнал при выходе.
 func (a *App) shutdown(ctx context.Context) {
+	a.closeRemoteEdits()
 	if a.logger != nil {
 		_ = a.logger.Close()
 	}

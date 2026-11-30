@@ -79,6 +79,10 @@ Wails CLI ставится так: `go install github.com/wailsapp/wails/v2/cmd/
   что и боевые, и выходят перед необратимым шагом. Тесты в
   `internal/psScript/*_test.go` это проверяют.
 - `internal/xlsx` — своя запись .xlsx без внешних зависимостей.
+- `internal/filePreview` — предпросмотр скачанного файла (текст, DOCX, XLSX,
+  картинки и PDF по адресу `/remote-file/<токен>/` через `fileMiddleware`).
+  Файлы с ПК копируются по SMB: `ops.FetchRemoteFile`, правка оригинала —
+  `ops.OpenRemoteOriginal`; буфер обмена — `nativeDialog.SetClipboardFiles`.
 - `frontend/src` — интерфейс на TypeScript без фреймворка (Vite).
 
 ## Дома, вне рабочей сети

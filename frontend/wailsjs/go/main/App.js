@@ -14,8 +14,16 @@ export function CheckUpdate() {
   return window['go']['main']['App']['CheckUpdate']();
 }
 
+export function CopyRemoteFileToClipboard(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['CopyRemoteFileToClipboard'](arg1, arg2, arg3, arg4);
+}
+
 export function DeleteRemoteFile(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['DeleteRemoteFile'](arg1, arg2, arg3, arg4);
+}
+
+export function EditRemoteOriginal(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['EditRemoteOriginal'](arg1, arg2, arg3, arg4);
 }
 
 export function ExportSystemInfo() {
@@ -32,6 +40,10 @@ export function FinishAll(arg1, arg2, arg3) {
 
 export function FinishEmployees(arg1, arg2, arg3) {
   return window['go']['main']['App']['FinishEmployees'](arg1, arg2, arg3);
+}
+
+export function FinishRemoteEdit(arg1) {
+  return window['go']['main']['App']['FinishRemoteEdit'](arg1);
 }
 
 export function FormatSystemInfo(arg1) {
@@ -62,12 +74,24 @@ export function NotifyTemplates() {
   return window['go']['main']['App']['NotifyTemplates']();
 }
 
+export function OpenRemoteFileCopy(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['OpenRemoteFileCopy'](arg1, arg2, arg3, arg4);
+}
+
 export function PickAndReadScript() {
   return window['go']['main']['App']['PickAndReadScript']();
 }
 
+export function PreviewRemoteFile(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['PreviewRemoteFile'](arg1, arg2, arg3, arg4);
+}
+
 export function ReadRemoteFile(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['ReadRemoteFile'](arg1, arg2, arg3, arg4);
+}
+
+export function ReopenRemoteEdit(arg1) {
+  return window['go']['main']['App']['ReopenRemoteEdit'](arg1);
 }
 
 export function RunCommand(arg1, arg2, arg3, arg4, arg5) {
@@ -126,16 +150,16 @@ export function TestConnection(arg1, arg2, arg3) {
   return window['go']['main']['App']['TestConnection'](arg1, arg2, arg3);
 }
 
-export function TestNotify(arg1, arg2, arg3, arg4) {
-  return window['go']['main']['App']['TestNotify'](arg1, arg2, arg3, arg4);
-}
-
 export function TestFinish(arg1, arg2, arg3) {
   return window['go']['main']['App']['TestFinish'](arg1, arg2, arg3);
 }
 
 export function TestFinishEmployees(arg1, arg2, arg3) {
   return window['go']['main']['App']['TestFinishEmployees'](arg1, arg2, arg3);
+}
+
+export function TestNotify(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['TestNotify'](arg1, arg2, arg3, arg4);
 }
 
 export function UninstallProgram(arg1, arg2, arg3, arg4) {

@@ -62,6 +62,8 @@ func main() {
 		BackgroundColour: background,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
+			// Картинки и PDF с компьютеров для предпросмотра в «Файлах».
+			Middleware: app.fileMiddleware,
 		},
 		OnStartup:  app.startup,
 		OnShutdown: app.shutdown,

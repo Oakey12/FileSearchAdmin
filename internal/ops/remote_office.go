@@ -4,9 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	constandstruct "filesearch-admin/internal/constAndStruct"
-	nativedialog "filesearch-admin/internal/nativeDialog"
-	remotefunc "filesearch-admin/internal/remoteFunc"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,22 +11,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	constandstruct "filesearch-admin/internal/constAndStruct"
+	nativedialog "filesearch-admin/internal/nativeDialog"
 )
-
-var externalDocumentExtensions = map[string]struct{}{
-	".accdb": {}, ".doc": {}, ".docm": {}, ".docx": {}, ".dot": {},
-	".dotm": {}, ".dotx": {}, ".mpp": {}, ".odp": {}, ".ods": {},
-	".odt": {}, ".pdf": {}, ".pot": {}, ".potm": {}, ".potx": {},
-	".pps": {}, ".ppsm": {}, ".ppsx": {}, ".ppt": {}, ".pptm": {},
-	".pptx": {}, ".pub": {}, ".rtf": {}, ".vsd": {}, ".vsdx": {},
-	".xls": {}, ".xlsb": {}, ".xlsm": {}, ".xlsx": {}, ".xlt": {},
-	".xltm": {}, ".xltx": {},
-}
-
-var macroEnabledDocumentExtensions = map[string]struct{}{
-	".docm": {}, ".dotm": {}, ".potm": {}, ".ppsm": {}, ".pptm": {},
-	".xlsb": {}, ".xlsm": {}, ".xltm": {},
-}
 
 var internalStructuredDocumentExtensions = map[string]struct{}{
 	".docx": {}, ".xlsx": {},
@@ -37,20 +22,24 @@ var internalStructuredDocumentExtensions = map[string]struct{}{
 
 var externalDocumentSessionCount atomic.Int64
 
-// RemoteOfficeSession удерживает временное SMB-подключение, пока документ
-// открыт в Word/Excel или другом штатном приложении Windows.
+// openLocalFile — точка подмены для тестов: открыть файл на этом компьютере.
+var openLocalFile = func(path, kind string) error {
+	if kind == OpenWithNotepad {
+		return nativedialog.OpenInNotepad(path)
+	}
+	return nativedialog.OpenWithDefaultApplication(path)
+}
+
+// RemoteOfficeSession удерживает временное SMB-подключение, пока оригинал
+// файла открыт в Word/Excel или другой программе Windows.
 type RemoteOfficeSession struct {
 	File       constandstruct.RemoteFile
 	UNCPath    string
 	BackupPath string
-	share      *remotefunc.RemoteShare
+	share      interface{ Close() error }
+	openKind   string
 	mu         sync.Mutex
 	closed     bool
-}
-
-func CanEditExternalDocument(path string) bool {
-	_, ok := externalDocumentExtensions[strings.ToLower(filepath.Ext(path))]
-	return ok
 }
 
 func CanEditInternalDocument(path string) bool {
@@ -58,27 +47,25 @@ func CanEditInternalDocument(path string) bool {
 	return ok
 }
 
-func IsMacroEnabledDocument(path string) bool {
-	_, ok := macroEnabledDocumentExtensions[strings.ToLower(filepath.Ext(path))]
-	return ok
-}
-
+// OpenAgain снова открывает оригинал (если программу закрыли раньше времени).
 func (session *RemoteOfficeSession) OpenAgain() error {
 	if session == nil || session.UNCPath == "" {
-		return fmt.Errorf("сеанс внешнего редактора не создан")
+		return fmt.Errorf("сеанс правки не создан")
 	}
 	session.mu.Lock()
 	if session.closed {
 		session.mu.Unlock()
-		return fmt.Errorf("подключение к документу уже закрыто")
+		return fmt.Errorf("подключение к файлу уже закрыто")
 	}
-	path := session.UNCPath
+	path, kind := session.UNCPath, session.openKind
 	session.mu.Unlock()
-	return nativedialog.OpenWithDefaultApplication(path)
+	return openLocalFile(path, kind)
 }
 
+// Close отключает SMB-ресурс. Пока файл открыт в программе, Windows не даёт
+// отключиться — тогда возвращается ошибка и сеанс остаётся.
 func (session *RemoteOfficeSession) Close() error {
-	if session == nil || session.share == nil {
+	if session == nil {
 		return nil
 	}
 	session.mu.Lock()
@@ -86,8 +73,10 @@ func (session *RemoteOfficeSession) Close() error {
 	if session.closed {
 		return nil
 	}
-	if err := session.share.Close(); err != nil {
-		return err
+	if session.share != nil {
+		if err := session.share.Close(); err != nil {
+			return err
+		}
 	}
 	session.closed = true
 	externalDocumentSessionCount.Add(-1)
@@ -132,9 +121,7 @@ func OpenRemoteInternalDocument(
 		operationCtx, cancel := context.WithTimeout(operationBaseCtx, constandstruct.FileOperationTimeout)
 		defer cancel()
 		logLine(fmt.Sprintf("=== Загрузка документа Office %q на %s ===", file.Name, targetIP))
-		share, uncPath, err := remotefunc.ConnectRemoteFileShare(
-			operationCtx, targetIP, username, password, file.FullPath,
-		)
+		share, uncPath, err := connectRemoteShare(operationCtx, targetIP, username, password, file.FullPath)
 		var session *RemoteOfficeSession
 		if err == nil {
 			_, err = verifyRemoteDocumentSnapshot(uncPath, file)
@@ -157,80 +144,50 @@ func OpenRemoteInternalDocument(
 	return true
 }
 
-// OpenRemoteOfficeDocument подключает административный SMB-ресурс целевого
-// диска, проверяет снимок файла, создаёт резервную копию и открывает оригинал
-// штатным приложением Windows. Office сохраняет изменения прямо в удалённый
-// профиль; содержимое документа не проходит через журнал приложения.
-func OpenRemoteOfficeDocument(
+// OpenRemoteOriginal подключает административный SMB-ресурс диска, сверяет
+// файл с результатом сканирования, сохраняет резервную копию в backupDir на
+// ЭТОМ компьютере (рядом с оригиналом у пользователя ничего не появляется) и
+// открывает оригинал программой Windows. Программа сохраняет изменения прямо
+// на компьютер пользователя. Подключение держится, пока сеанс не закрыт.
+func OpenRemoteOriginal(
 	ctx context.Context,
 	targetIP, username, password string,
 	file constandstruct.RemoteFile,
+	backupDir string,
 	logLine func(string),
 	onComplete func(*RemoteOfficeSession, error),
 ) bool {
-	targetIP = strings.TrimSpace(targetIP)
-	username = strings.TrimSpace(username)
-	file.FullPath = filepath.Clean(strings.TrimSpace(file.FullPath))
-	if net.ParseIP(targetIP) == nil {
-		logLine("Внешний редактор: укажите корректный IP-адрес целевого компьютера.")
+	targetIP, username, cleanedPath, err := validateRemoteFileOperation(targetIP, username, password, file.FullPath, true)
+	if err != nil {
+		logLine("Правка оригинала: " + err.Error())
 		return false
 	}
-	if username == "" || password == "" {
-		logLine("Внешний редактор: введите логин и пароль администратора целевого компьютера.")
-		return false
-	}
-	if !CanEditExternalDocument(file.FullPath) {
-		logLine("Внешний редактор: формат выбранного документа не поддерживается.")
+	file.FullPath = cleanedPath
+	kind := OpenKindOf(file.Name)
+	if kind == OpenBlocked {
+		logLine(fmt.Sprintf("Правка оригинала: «%s» — программа или ярлык, такие файлы не открываются.", file.Name))
 		return false
 	}
 	operationBaseCtx, started := beginOperation(ctx, logLine)
 	if !started {
 		return false
 	}
-
 	go func() {
 		defer finishOperation()
-		operationCtx, cancel := context.WithTimeout(operationBaseCtx, constandstruct.FileOperationTimeout)
+		operationCtx, cancel := context.WithTimeout(operationBaseCtx, FileFetchTimeout)
 		defer cancel()
-		logLine(fmt.Sprintf("=== Открытие внешнего документа %q на %s ===", file.Name, targetIP))
-		var session *RemoteOfficeSession
-		var resultErr error
-		share, uncPath, err := remotefunc.ConnectRemoteFileShare(
-			operationCtx,
-			targetIP,
-			username,
-			password,
-			file.FullPath,
-		)
-		if err != nil {
-			resultErr = err
-		} else {
-			backupPath, backupErr := prepareRemoteDocumentBackup(operationCtx, uncPath, file)
-			if backupErr != nil {
-				_ = share.Close()
-				resultErr = backupErr
-			} else if openErr := nativedialog.OpenWithDefaultApplication(uncPath); openErr != nil {
-				_ = os.Remove(backupPath)
-				_ = share.Close()
-				resultErr = openErr
-			} else {
-				session = &RemoteOfficeSession{
-					File:       file,
-					UNCPath:    uncPath,
-					BackupPath: backupPath,
-					share:      share,
-				}
-				externalDocumentSessionCount.Add(1)
-				logLine(fmt.Sprintf(
-					"Внешний редактор: документ %q открыт; резервная копия создана рядом с оригиналом.",
-					file.Name,
-				))
-			}
-		}
+		logLine(fmt.Sprintf("=== Правка оригинала «%s» на %s ===", file.Name, targetIP))
+		session, resultErr := openRemoteOriginal(operationCtx, targetIP, username, password, file, backupDir, kind)
 		if resultErr != nil {
-			logLine("Внешний редактор: ошибка открытия: " + resultErr.Error())
+			logLine("Правка оригинала: ошибка — " + resultErr.Error())
+		} else {
+			program := "программе по умолчанию"
+			if kind == OpenWithNotepad {
+				program = "Блокноте"
+			}
+			logLine(fmt.Sprintf("Правка оригинала: «%s» открыт в %s прямо с компьютера %s. Сохраняйте как обычно (Ctrl+S).", file.Name, program, targetIP))
+			logLine("Правка оригинала: резервная копия до правки — " + session.BackupPath)
 		}
-		logLine("--- Открытие внешнего документа завершено ---")
 		if onComplete != nil {
 			onComplete(session, resultErr)
 		}
@@ -238,28 +195,53 @@ func OpenRemoteOfficeDocument(
 	return true
 }
 
+func openRemoteOriginal(
+	ctx context.Context,
+	targetIP, username, password string,
+	file constandstruct.RemoteFile,
+	backupDir, kind string,
+) (*RemoteOfficeSession, error) {
+	share, uncPath, err := connectRemoteShare(ctx, targetIP, username, password, file.FullPath)
+	if err != nil {
+		return nil, err
+	}
+	backupPath, err := prepareRemoteDocumentBackup(ctx, uncPath, file, backupDir)
+	if err != nil {
+		_ = share.Close()
+		return nil, err
+	}
+	if err := openLocalFile(uncPath, kind); err != nil {
+		_ = share.Close()
+		return nil, err
+	}
+	externalDocumentSessionCount.Add(1)
+	return &RemoteOfficeSession{File: file, UNCPath: uncPath, BackupPath: backupPath, share: share, openKind: kind}, nil
+}
+
+// prepareRemoteDocumentBackup копирует оригинал в backupDir и проверяет, что
+// он не менялся ни до, ни во время копирования.
 func prepareRemoteDocumentBackup(
 	ctx context.Context,
 	uncPath string,
 	file constandstruct.RemoteFile,
+	backupDir string,
 ) (string, error) {
 	before, err := verifyRemoteDocumentSnapshot(uncPath, file)
 	if err != nil {
 		return "", err
 	}
-
-	backupPath := fmt.Sprintf(
-		"%s.1cproc-backup-%s.bak",
-		uncPath,
-		time.Now().UTC().Format("20060102150405.000000000"),
-	)
-	if err := copyFileWithContext(ctx, uncPath, backupPath); err != nil {
-		return "", fmt.Errorf("не удалось создать резервную копию документа: %w", err)
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		return "", fmt.Errorf("не удалось создать папку резервных копий: %w", err)
+	}
+	backupPath := filepath.Join(backupDir, LocalFileName(file.Name))
+	_ = os.Remove(backupPath)
+	if err := copyFileWithContext(ctx, uncPath, backupPath, 0); err != nil {
+		return "", fmt.Errorf("не удалось создать резервную копию: %w", err)
 	}
 	after, err := os.Stat(uncPath)
 	if err != nil || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
 		_ = os.Remove(backupPath)
-		return "", fmt.Errorf("документ изменился во время резервного копирования; повторите операцию")
+		return "", fmt.Errorf("файл изменился во время резервного копирования; повторите операцию")
 	}
 	return backupPath, nil
 }
@@ -267,10 +249,10 @@ func prepareRemoteDocumentBackup(
 func verifyRemoteDocumentSnapshot(uncPath string, file constandstruct.RemoteFile) (os.FileInfo, error) {
 	info, err := os.Stat(uncPath)
 	if err != nil {
-		return nil, fmt.Errorf("не удалось прочитать удалённый документ: %w", err)
+		return nil, fmt.Errorf("не удалось прочитать файл: %w", err)
 	}
 	if info.IsDir() || info.Size() != file.Size {
-		return nil, fmt.Errorf("документ изменился после сканирования; просканируйте папку повторно")
+		return nil, fmt.Errorf("файл изменился после сканирования; просканируйте папку повторно")
 	}
 	if expectedTime, parseErr := time.Parse(time.RFC3339Nano, strings.TrimSpace(file.LastWriteTimeUTC)); parseErr == nil {
 		difference := info.ModTime().UTC().Sub(expectedTime.UTC())
@@ -278,19 +260,24 @@ func verifyRemoteDocumentSnapshot(uncPath string, file constandstruct.RemoteFile
 			difference = -difference
 		}
 		if difference > 2*time.Second {
-			return nil, fmt.Errorf("время изменения документа не совпадает с результатом сканирования; повторите сканирование")
+			return nil, fmt.Errorf("время изменения файла не совпадает с результатом сканирования; повторите сканирование")
 		}
 	}
 	return info, nil
 }
 
-func copyFileWithContext(ctx context.Context, sourcePath, destinationPath string) error {
+// copyFileWithContext копирует файл; limit > 0 — только первые limit байт.
+func copyFileWithContext(ctx context.Context, sourcePath, destinationPath string, limit int64) error {
 	source, err := os.Open(sourcePath)
 	if err != nil {
 		return err
 	}
 	defer source.Close()
-	destination, err := os.OpenFile(destinationPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	var reader io.Reader = source
+	if limit > 0 {
+		reader = io.LimitReader(source, limit)
+	}
+	destination, err := os.OpenFile(destinationPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
@@ -301,31 +288,23 @@ func copyFileWithContext(ctx context.Context, sourcePath, destinationPath string
 			_ = os.Remove(destinationPath)
 		}
 	}()
-	buffer := make([]byte, 256*1024)
+	buffer := make([]byte, 1024*1024)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		count, readErr := source.Read(buffer)
+		count, readErr := reader.Read(buffer)
 		if count > 0 {
-			written := 0
-			for written < count {
-				chunk, writeErr := destination.Write(buffer[written:count])
-				if writeErr != nil {
-					return writeErr
-				}
-				written += chunk
+			if _, writeErr := destination.Write(buffer[:count]); writeErr != nil {
+				return writeErr
 			}
+		}
+		if readErr == io.EOF {
+			break
 		}
 		if readErr != nil {
-			if readErr == io.EOF {
-				break
-			}
 			return readErr
 		}
-	}
-	if err := destination.Sync(); err != nil {
-		return err
 	}
 	if err := destination.Close(); err != nil {
 		return err
